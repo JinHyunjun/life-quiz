@@ -23,10 +23,24 @@ export interface ReleaseFeed {
 export const NOTION_RELEASE_PAGE_ID = "38ccb889-5490-8102-93b1-c63f45626a20";
 
 export const FALLBACK_RELEASE_FEED: ReleaseFeed = {
-  fetchedAt: "2026-08-21T04:30:00.000Z",
+  fetchedAt: "2026-08-24T03:00:00.000Z",
   source: "snapshot",
   stale: true,
   releases: [
+    {
+      version: "v0.26",
+      title: "콘텐츠 공급 신뢰성 복구",
+      date: "2026-08-24",
+      changes: [
+        { type: "bullet", text: "RSS 분야 분류 사전을 회귀 검증하고 YouTube 검색어를 기관명과 초보자 핵심 용어 중심으로 다듬어 금융·주거·서울생활·커리어·권리·사회성·디지털 안전·건강 후보의 정확도 개선" },
+        { type: "bullet", text: "YouTube 검색은 하루 8회 호출 구조를 그대로 유지하면서 검색 기간을 180일에서 730일로 넓히고 주제별 후보를 5개에서 8개로 확대해 무료 할당량 추가 소비 없이 빈 결과와 중복 후보 감소" },
+        { type: "bullet", text: "서울시·고용노동부·KISA·질병관리청 공식 원문을 Worker가 직접 읽고 필수 용어를 검증한 뒤 Gemini에 전달하도록 변경해 읽을 수 없는 URL Context 요청이 반복되던 문제 차단" },
+        { type: "bullet", text: "존재하지 않던 사회성 위키 문서 8개를 실제 한국어 위키 문서로 교체하고 직접 확보한 원문이 없으면 Gemini를 호출하지 않도록 출처 우선 생성 원칙 강화" },
+        { type: "bullet", text: "같은 출처가 48시간 안에 두 번 이상 지속적으로 실패하면 잠시 후보에서 제외하되 429·5xx 일시 장애는 차단하지 않는 무료형 소스 회로 차단기 추가" },
+        { type: "bullet", text: "분야별 최근 제목 60개와 새 제목을 비교해 exact 및 강한 단어 중복을 발행 전에 차단함으로써 스미싱·피싱 등 같은 내용의 반복 카드 생성 방지" },
+        { type: "bullet", text: "운영 품질 대시보드의 수집 이력을 정상·부분 성공·오류로 구분하고 최근 실패와 소스 쿨다운을 함께 표시하도록 개선, 공식 원문 13개 실연결 및 로직 50건으로 검증" },
+      ],
+    },
     {
       version: "v0.25",
       title: "정보 위계와 탐색 경험 개편",

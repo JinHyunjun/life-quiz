@@ -10,6 +10,7 @@ import {
 } from "../src/lib/personalization-logic.ts";
 import {
   geminiBudgetStatus,
+  ingestionRunHealth,
   kstDayWindowMs,
   normalizeGeminiDailyBudget,
   summarizeCollectorHealth,
@@ -27,6 +28,9 @@ import { normalizeGeminiRpmBudget } from "../workers/ingest/src/rate-limit.ts";
 import { isRetryableGeminiStatus } from "../workers/ingest/src/gemini-retry.ts";
 import { hasSuccessfulUrlContext } from "../workers/ingest/src/gemini-url-context.ts";
 import { contentFingerprint } from "../workers/ingest/src/fingerprint.ts";
+import { findRecentTitleCollision, normalizeLearningTitle, titleSimilarity } from "../workers/ingest/src/content-freshness.ts";
+import { buildSourceCooldowns, isPersistentSourceFailure, normalizeSourceCandidateKey } from "../workers/ingest/src/source-health.ts";
+import { htmlToPlainText } from "../workers/ingest/src/verified-web-source.ts";
 import { isUsableWikipediaExtract, normalizeWikitextLead, triviaSourceCandidatesForKstDay, triviaSourceForKstDay } from "../workers/ingest/src/trivia-sources.ts";
 import {
   apartmentBriefKindForKstRun,
@@ -379,7 +383,49 @@ test("official fallback guides cover Seoul life and practical risk categories", 
     assert.equal(guides.length, 2);
     assert.ok(guides.every(({ sourceUrl }) => sourceUrl.startsWith("https://")));
     assert.equal(new Set(guides.map(({ dedupeKey }) => dedupeKey)).size, 2);
+    assert.ok(guides.every(({ requiredTerms }) => requiredTerms.length > 0));
   }
+});
+
+test("broken social-skills Wikipedia titles are excluded from the curriculum", () => {
+  const missingTitles = new Set([
+    "개인적 경계", "계획 오류", "내집단 편향", "친사회적 행동", "상호성", "사회적 증거", "부정성 편향", "자기본위 편향",
+  ]);
+  const firstDay = new Date("2026-08-11T00:00:00Z");
+  const titles = Array.from({ length: 32 }, (_, index) =>
+    triviaSourceForKstDay("social_skills", new Date(firstDay.getTime() + index * 24 * 60 * 60 * 1_000)).wikipediaTitle,
+  );
+  assert.equal(titles.some((title) => missingTitles.has(title)), false);
+});
+
+test("repeated verified-source failures enter a 48-hour cooldown by canonical URL", () => {
+  const url = "https://example.com/guide#life-quiz-edition=3";
+  const runs = [
+    { failedItems: [{ item: url, error: "Error: Verified source unavailable: guide" }] },
+    { failedItems: [{ item: "https://example.com/guide#life-quiz-edition=4", error: "Error: Verified source unavailable: guide" }] },
+    { failedItems: [{ item: url, error: "Error: Gemini request failed: 503" }] },
+  ];
+  const cooldowns = buildSourceCooldowns(runs);
+  assert.equal(normalizeSourceCandidateKey(url), "https://example.com/guide");
+  assert.equal(cooldowns.has("https://example.com/guide"), true);
+  assert.equal(buildSourceCooldowns(runs, 3).size, 0);
+  assert.equal(isPersistentSourceFailure("Verified source unavailable: Wikimedia failed: 429"), false);
+  assert.equal(isPersistentSourceFailure("Verified source fetch failed: 503"), false);
+});
+
+test("verified web-source extraction removes scripts and preserves Korean evidence", () => {
+  const text = htmlToPlainText(`<!doctype html><body><script>숨길 내용</script><main><h1>근로계약 안내</h1><p>임금과 근로시간을 확인합니다.</p></main></body>`);
+  assert.equal(text.includes("숨길 내용"), false);
+  assert.match(text, /근로계약 안내/);
+  assert.match(text, /임금과 근로시간/);
+});
+
+test("recent learning titles reject exact and strongly overlapping repeats", () => {
+  const recent = ["스미싱 위험 신호와 피해 대응 순서", "직장인 건강검진 결과 확인하기"];
+  assert.equal(normalizeLearningTitle("스미싱: 위험 신호와 피해 대응 순서"), "스미싱 위험 신호와 피해 대응 순서");
+  assert.ok(titleSimilarity("스미싱 위험 신호와 피해 대응 순서", recent[0]) >= 0.76);
+  assert.equal(findRecentTitleCollision("스미싱 위험 신호와 피해 대응 순서", recent), recent[0]);
+  assert.equal(findRecentTitleCollision("서울 1인가구 병원 동행 신청 절차", recent), undefined);
 });
 
 test("AI general knowledge does not repeat a source during a 32-day curriculum", () => {
@@ -571,6 +617,13 @@ test("collector health groups seven-day diagnostics by source family", () => {
   assert.equal(health.length, 4);
 });
 
+test("completed ingestion runs with item failures are reported as partial success", () => {
+  assert.equal(ingestionRunHealth({ status: "success", pendingCount: 20, createdCount: 4, failedCount: 0 }), "pass");
+  assert.equal(ingestionRunHealth({ status: "success", pendingCount: 20, createdCount: 3, failedCount: 2 }), "warning");
+  assert.equal(ingestionRunHealth({ status: "success", pendingCount: 20, createdCount: 0, failedCount: 0 }), "warning");
+  assert.equal(ingestionRunHealth({ status: "error", pendingCount: 0, createdCount: 0, failedCount: 1 }), "fail");
+});
+
 test("product events accept only anonymous visitors and allowlisted metadata", () => {
   const normalized = normalizeProductEvent({
     visitorId: "anon:123e4567-e89b-42d3-a456-426614174000",
@@ -687,6 +740,11 @@ test("editorial gate keeps beginner-relevant news and rejects lifestyle noise", 
     "health",
     "career",
   ]);
+  const dailyPlans = Array.from({ length: 4 }, (_, index) =>
+    youtubeEditorialPlansForKstRun(new Date(firstRun.getTime() + index * 6 * 60 * 60 * 1_000)),
+  ).flat();
+  assert.ok(dailyPlans.every(({ query }) => /[가-힣]/.test(query) && !query.includes("�")));
+  assert.equal(new Set(dailyPlans.map(({ query }) => query)).size, 8);
 });
 
 test("Notion release headings, dates, sections, and bullets are parsed", () => {
@@ -718,7 +776,7 @@ test("Notion release headings, dates, sections, and bullets are parsed", () => {
 });
 
 test("checked-in release snapshot keeps the latest deployed version first", () => {
-  assert.equal(FALLBACK_RELEASE_FEED.releases[0]?.version, "v0.25");
-  assert.equal(FALLBACK_RELEASE_FEED.releases[0]?.date, "2026-08-21");
+  assert.equal(FALLBACK_RELEASE_FEED.releases[0]?.version, "v0.26");
+  assert.equal(FALLBACK_RELEASE_FEED.releases[0]?.date, "2026-08-24");
   assert.ok(FALLBACK_RELEASE_FEED.releases[0]?.changes.length >= 5);
 });

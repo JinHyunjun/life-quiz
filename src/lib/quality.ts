@@ -20,6 +20,7 @@ import { CATEGORY_LABELS } from "./categories";
 import {
   DEFAULT_GEMINI_DAILY_BUDGET,
   geminiBudgetStatus,
+  ingestionRunHealth,
   normalizeGeminiDailyBudget,
   summarizeCollectorHealth,
 } from "./operations";
@@ -195,9 +196,15 @@ export async function getQualityDashboard(db: AppDb, now = new Date(), dailyGemi
   const content = contentRows[0] ?? { total: 0, cited: 0, fourCards: 0, detailed: 0, quizzed: 0 };
   const todayCount = todayCategories.reduce((sum, row) => sum + row.count, 0);
   const latestRun = runs[0];
+  const latestRunHealth = latestRun ? ingestionRunHealth(latestRun) : "fail";
   const failures24h = runs
     .filter((run) => run.startedAt.getTime() >= now.getTime() - DAY_MS)
     .reduce((sum, run) => sum + run.failedCount, 0);
+  const cooldownSkips24h = runs
+    .filter((run) => run.startedAt.getTime() >= now.getTime() - DAY_MS)
+    .reduce((sum, run) => sum + (Array.isArray(run.skippedItems)
+      ? run.skippedItems.filter((item) => typeof item === "string" && item.startsWith("source-cooldown:")).length
+      : 0), 0);
   const latestRunAgeHours = latestRun ? (now.getTime() - latestRun.finishedAt.getTime()) / (60 * 60 * 1_000) : Infinity;
   const openFeedbackCount = feedbackCounts
     .filter(({ kind, status }) => kind !== "helpful" && status === "open")
@@ -271,10 +278,12 @@ export async function getQualityDashboard(db: AppDb, now = new Date(), dailyGemi
       key: "pipeline",
       label: "수집 파이프라인",
       value: latestRun ? `${latestRun.createdCount}개 생성 · ${failures24h}건 실패` : "실행 기록 없음",
-      detail: latestRun ? `마지막 실행 ${formatKstDateTime(latestRun.finishedAt)}` : "수집 Worker 실행 이력이 필요합니다.",
-      status: !latestRun || latestRun.status === "error" || latestRunAgeHours > 8
+      detail: latestRun
+        ? `${latestRunHealth === "warning" ? "부분 성공" : latestRunHealth === "fail" ? "실행 오류" : "정상 완료"} · 마지막 실행 ${formatKstDateTime(latestRun.finishedAt)} · 반복 실패 쿨다운 ${cooldownSkips24h}건`
+        : "수집 Worker 실행 이력이 필요합니다.",
+      status: !latestRun || latestRunHealth === "fail" || latestRunAgeHours > 8
         ? "fail"
-        : failures24h > 0
+        : latestRunHealth === "warning" || failures24h > 0
           ? "warning"
           : "pass",
     },

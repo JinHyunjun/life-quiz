@@ -149,49 +149,49 @@ export function classifyNewsForBeginners(title: string, summary = ""): Editorial
 
 const YOUTUBE_EDITORIAL_PLANS: readonly (EditorialPlan & { query: string })[] = [
   {
-    query: "사회초년생 금융 기초 신용 대출",
+    query: "사회초년생 금융 신용 대출 기초",
     category: "finance",
     focus: "사회초년생이 월급과 신용을 관리할 때 바로 적용할 수 있는 금융 기초",
     matchedTerms: [],
   },
   {
-    query: "서울 자취 1인가구 생활 행정 팁",
+    query: "서울시 청년정책 1인가구 생활",
     category: "seoul_life",
     focus: "서울 자취생이 실제 생활에서 확인할 수 있는 행정 절차와 비용 절약 방법",
     matchedTerms: [],
   },
   {
-    query: "청년 전월세 계약 주거 기초",
+    query: "국토교통부 청년 전월세 계약",
     category: "housing",
     focus: "청년 임차인이 계약 전후에 확인할 권리, 비용, 위험 신호",
     matchedTerms: [],
   },
   {
-    query: "직장생활 매너 대화 갈등 해결",
+    query: "신입사원 직장 예절 의사소통",
     category: "social_skills",
     focus: "첫 직장에서 오해를 줄이는 구체적인 대화와 갈등 대응 방법",
     matchedTerms: [],
   },
   {
-    query: "사회초년생 근로계약 연차 퇴직금",
+    query: "고용노동부 근로계약 최저임금 연차",
     category: "rights",
     focus: "첫 직장에서 계약서, 임금, 휴가와 퇴직 조건을 스스로 확인하는 방법",
     matchedTerms: [],
   },
   {
-    query: "스미싱 피싱 개인정보 계정 보안 예방",
+    query: "KISA 스미싱 피싱 계정 보안",
     category: "digital_safety",
     focus: "사회초년생이 자주 마주치는 디지털 사기와 계정 침해를 예방하고 대응하는 방법",
     matchedTerms: [],
   },
   {
-    query: "직장인 수면 스트레스 건강관리 기초",
+    query: "질병관리청 직장인 수면 스트레스 건강",
     category: "health",
     focus: "일상에서 몸과 마음의 신호를 알아차리고 건강 습관과 진료 시점을 판단하는 법",
     matchedTerms: [],
   },
   {
-    query: "신입사원 업무 정리 시간관리 커리어",
+    query: "신입사원 업무 정리 시간 관리",
     category: "career",
     focus: "첫 직장에서 일을 구조화하고 피드백을 성장으로 연결하는 실용적인 업무 기본기",
     matchedTerms: [],

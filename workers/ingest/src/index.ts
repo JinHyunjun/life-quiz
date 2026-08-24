@@ -27,6 +27,7 @@ import {
 } from "./editorial";
 import { fetchAptTransactions, fetchTrashInfo, flattenRowsToText, type AptTransactionRow } from "./fetchers/gov";
 import { fetchRssFeed, type RssItem } from "./fetchers/rss";
+import { assertFreshLearningTitle } from "./content-freshness";
 import { contentFingerprint } from "./fingerprint";
 import type { GlossaryCategory } from "./glossary";
 import type { OfficialGuideTopic } from "./official-guides";
@@ -46,7 +47,9 @@ import {
 } from "./schedule";
 import { searchRecentYoutubeVideos } from "./fetchers/youtube";
 import { getReleaseFeed } from "./releases";
+import { buildSourceCooldowns, normalizeSourceCandidateKey, type FailedSourceItem } from "./source-health";
 import { fetchWikipediaSummary, type TriviaSourceTopic } from "./trivia-sources";
+import { fetchVerifiedWebSource } from "./verified-web-source";
 
 type Env = IngestEnv;
 
@@ -106,7 +109,7 @@ const CATEGORY_ORDER: readonly BalancedContentCategory[] = [
 const DEFAULT_MAX_INGEST_ITEMS = 12;
 const MAX_NEWS_ITEMS_PER_RUN = 6;
 const MAX_NEWS_ITEMS_PER_CATEGORY = 2;
-const MAX_YOUTUBE_RESULTS_PER_TOPIC = 5;
+const MAX_YOUTUBE_RESULTS_PER_TOPIC = 8;
 const MAX_DISTRICTS_PER_BRIEF = 4;
 
 interface CollectionResult {
@@ -552,7 +555,7 @@ async function isAlreadyIngested(db: AppDb, url: string) {
 async function recentTitlesForCategory(
   db: AppDb,
   category: (typeof schema.contentItems.$inferSelect)["category"],
-  limit = 15,
+  limit = 60,
 ) {
   const rows = await db
     .select({ title: schema.contentItems.title })
@@ -603,6 +606,7 @@ async function ingestSourcedItem(
     choices: generated.choices,
     answer: generated.answer,
     explanation: generated.explanation,
+    recentTitles: avoidTitles,
   });
 }
 
@@ -633,6 +637,7 @@ async function ingestGlossaryItem(
     bodyMd: generated.bodyMd,
     cards: generated.cards,
     contentFormat: "visual_guide",
+    recentTitles: avoidTitles,
     category: item.category,
     citationUrl: item.citationUrl,
     citationLabel: item.citationLabel,
@@ -650,27 +655,29 @@ async function ingestTriviaItem(
   beforeRequest: BeforeGeminiRequest,
 ) {
   const avoidTitles = await recentTitlesForCategory(db, item.category);
-  let sourceMaterial: Awaited<ReturnType<typeof fetchWikipediaSummary>> | null = null;
+  let sourceMaterial: Awaited<ReturnType<typeof fetchWikipediaSummary>>;
   try {
     sourceMaterial = await fetchWikipediaSummary(item);
   } catch (error) {
+    const cause = error instanceof Error ? error.message : String(error);
     console.warn(JSON.stringify({
-      message: "Wikipedia fetch failed; trying verified Gemini URL Context",
+      message: "verified Wikipedia source unavailable",
       category: item.category,
       wikipediaTitle: item.wikipediaTitle,
-      error: error instanceof Error ? error.message : String(error),
+      error: cause,
     }));
+    throw new Error(`Verified source unavailable: ${item.wikipediaTitle}: ${cause}`);
   }
 
-  const citationLabel = sourceMaterial?.citationLabel ?? `위키백과 '${item.wikipediaTitle}' · CC BY-SA`;
-  const citationUrl = sourceMaterial?.url ?? item.sourceUrl;
+  const citationLabel = sourceMaterial.citationLabel;
+  const citationUrl = sourceMaterial.url;
   const generated = await generateTrivia({
     category: item.category,
     topic: item.topic,
-    sourceText: sourceMaterial?.extract ?? "",
+    sourceText: sourceMaterial.extract,
     citationLabel,
     sourceUrl: citationUrl,
-    useUrlContext: sourceMaterial === null,
+    useUrlContext: false,
     editorialFocus: item.editorialFocus,
     avoidTitles,
     apiKey: env.GEMINI_API_KEY,
@@ -691,6 +698,7 @@ async function ingestTriviaItem(
     contentFormat: "article",
     category: item.category,
     citationUrl,
+    recentTitles: avoidTitles,
     citationLabel,
     question: generated.question,
     choices: generated.choices,
@@ -714,8 +722,10 @@ async function insertContentAndQuiz(
     choices: string[];
     answer: string;
     explanation: string;
+    recentTitles: readonly string[];
   },
 ) {
+  assertFreshLearningTitle(params.title, params.recentTitles);
   const [contentItem] = await db
     .insert(schema.contentItems)
     .values({
@@ -749,13 +759,14 @@ async function ingestOfficialGuideItem(
   beforeRequest: BeforeGeminiRequest,
 ) {
   const avoidTitles = await recentTitlesForCategory(db, item.category);
+  const sourceText = await fetchVerifiedWebSource(item.sourceUrl, item.requiredTerms);
   const generated = await generateTrivia({
     category: item.category,
     topic: item.topic,
-    sourceText: "",
+    sourceText,
     citationLabel: item.citationLabel,
     sourceUrl: item.sourceUrl,
-    useUrlContext: true,
+    useUrlContext: false,
     editorialFocus: item.editorialFocus,
     avoidTitles,
     apiKey: env.GEMINI_API_KEY,
@@ -776,12 +787,25 @@ async function ingestOfficialGuideItem(
     contentFormat: "article",
     category: item.category,
     citationUrl: item.sourceUrl,
+    recentTitles: avoidTitles,
     citationLabel: item.citationLabel,
     question: generated.question,
     choices: generated.choices,
     answer: generated.answer,
     explanation: generated.explanation,
   });
+}
+
+async function loadRecentSourceCooldowns(db: AppDb, now = new Date()) {
+  const rows = await db
+    .select({ failedItems: schema.ingestionRuns.failedItems })
+    .from(schema.ingestionRuns)
+    .where(gte(schema.ingestionRuns.startedAt, new Date(now.getTime() - 48 * 60 * 60 * 1_000)))
+    .orderBy(desc(schema.ingestionRuns.startedAt))
+    .limit(20);
+  return buildSourceCooldowns(rows.map(({ failedItems }) => ({
+    failedItems: Array.isArray(failedItems) ? failedItems as FailedSourceItem[] : [],
+  })));
 }
 
 async function runIngestion(env: Env) {
@@ -795,6 +819,7 @@ async function runIngestion(env: Env) {
   const beforeRequest = createGeminiRequestGate(env, "ingestion");
   const minIntervalMs = normalizeIngestionIntervalMs(Number(env.GEMINI_INGEST_MIN_INTERVAL_MS));
   const maxItems = normalizeIngestionBatchLimit(Number(env.GEMINI_INGEST_MAX_ITEMS));
+  const sourceCooldowns = await loadRecentSourceCooldowns(db);
   const created: {
     contentItemId: number;
     title: string;
@@ -809,6 +834,11 @@ async function runIngestion(env: Env) {
   for (let itemIndex = 0; itemIndex < pending.length; itemIndex += 1) {
     const item = pending[itemIndex];
     const label = pendingItemKey(item);
+
+    if (item.kind === "trivia" && sourceCooldowns.has(normalizeSourceCandidateKey(label))) {
+      skipped.push(`source-cooldown:${label}`);
+      continue;
+    }
 
     if (await isAlreadyIngested(db, label)) {
       skipped.push(label);

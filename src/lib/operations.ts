@@ -2,6 +2,7 @@ export const DEFAULT_GEMINI_DAILY_BUDGET = 400;
 
 export type OperationsStatus = "pass" | "warning" | "fail";
 export type CollectorFamily = "rss" | "youtube" | "public_data" | "curriculum" | "other";
+export type IngestionRunHealth = "pass" | "warning" | "fail";
 
 export interface CollectorDiagnosticLike {
   source: string;
@@ -32,6 +33,17 @@ export function geminiBudgetStatus(used: number, budgetValue: number) {
       ? "warning"
       : "pass";
   return { used: safeUsed, budget, remaining: Math.max(0, budget - safeUsed), percentage, status };
+}
+
+export function ingestionRunHealth(run: {
+  status: "success" | "error";
+  pendingCount: number;
+  createdCount: number;
+  failedCount: number;
+}) : IngestionRunHealth {
+  if (run.status === "error") return "fail";
+  if (run.failedCount > 0 || (run.pendingCount > 0 && run.createdCount === 0)) return "warning";
+  return "pass";
 }
 
 export function summarizeCollectorHealth(

@@ -10,6 +10,7 @@ import { CATEGORY_LABELS } from "../../lib/categories";
 import { formatKstDate } from "../../lib/dates";
 import { FEEDBACK_LABELS } from "../../lib/feedback";
 import { getQualityDashboard, type QualityStatus } from "../../lib/quality";
+import { ingestionRunHealth } from "../../lib/operations";
 import { listSupportInbox, SUPPORT_CATEGORY_LABELS } from "../../lib/support";
 
 if (!(await isAuthorizedAdminSession(Astro.request, env.INGEST_ADMIN_TOKEN))) {
@@ -431,11 +432,12 @@ function statusLabel(status: QualityStatus) {
             <tr><th>실행 시각</th><th>방식</th><th>상태</th><th>후보</th><th>생성</th><th>중복·제외</th><th>지연</th><th>실패</th><th>품질 검사</th><th>자동 숨김</th></tr>
           </thead>
           <tbody>
-            {dashboard.runs.map((run) => (
-              <tr>
+            {dashboard.runs.map((run) => {
+              const runHealth = ingestionRunHealth(run);
+              return <tr>
                 <td><time datetime={run.startedAt.toISOString()}>{dateTimeFormatter.format(run.startedAt)}</time></td>
                 <td>{run.trigger === "scheduled" ? "자동" : "수동"}</td>
-                <td><span class="table-status" data-status={run.status === "success" ? "pass" : "fail"}>{run.status === "success" ? "완료" : "오류"}</span></td>
+                <td><span class="table-status" data-status={runHealth}>{runHealth === "pass" ? "완료" : runHealth === "warning" ? "부분 성공" : "오류"}</span></td>
                 <td>{run.pendingCount}</td>
                 <td><strong>{run.createdCount}</strong></td>
                 <td>{run.skippedCount}</td>
@@ -443,8 +445,8 @@ function statusLabel(status: QualityStatus) {
                 <td class:list={{ danger: run.failedCount > 0 }}>{run.failedCount}</td>
                 <td>{run.qualityCheckedCount}</td>
                 <td class:list={{ danger: run.qualityHiddenCount > 0 }}>{run.qualityHiddenCount}</td>
-              </tr>
-            ))}
+              </tr>;
+            })}
           </tbody>
         </table>
       </div>
