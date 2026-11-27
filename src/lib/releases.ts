@@ -23,10 +23,22 @@ export interface ReleaseFeed {
 export const NOTION_RELEASE_PAGE_ID = "38ccb889-5490-8102-93b1-c63f45626a20";
 
 export const FALLBACK_RELEASE_FEED: ReleaseFeed = {
-  fetchedAt: "2026-08-24T03:00:00.000Z",
+  fetchedAt: "2026-11-27T14:45:00.000Z",
   source: "snapshot",
   stale: true,
   releases: [
+    {
+      version: "v0.27",
+      title: "무료 운영 한도 보호",
+      date: "2026-11-27",
+      changes: [
+        { type: "bullet", text: "지식 지도·키워드 목록·보관함·글 상세·시작 코스·릴리즈 노트에 5분 서버 캐시를 적용해 반복 접속 시 D1 조회와 전체 콘텐츠 분석을 생략" },
+        { type: "bullet", text: "로그인 토큰과 관리자 쿠키가 있는 요청, 개인 학습 API, 인증 화면은 공용 캐시에서 제외해 개인 기록 보호" },
+        { type: "bullet", text: "검색어와 알 수 없는 쿼리는 캐시하지 않고 필터 순서를 정규화해 같은 페이지의 중복 캐시 생성 방지" },
+        { type: "bullet", text: "오류 응답과 쿠키를 설정하는 응답은 저장하지 않으며 캐시 장애가 나도 원래 페이지를 제공" },
+        { type: "bullet", text: "캐시 응답 헤더에 HIT·MISS를 표시해 실제 운영에서 D1 조회 절감 동작을 확인할 수 있도록 개선" },
+      ],
+    },
     {
       version: "v0.26",
       title: "콘텐츠 공급 신뢰성 복구",

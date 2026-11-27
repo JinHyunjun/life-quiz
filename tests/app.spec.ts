@@ -428,6 +428,15 @@ test("article feedback records a helpful response", async ({ page }) => {
   await expect(page.locator("#feedback-status")).toContainText("고마워요");
 });
 
+test("public pages reuse the server cache while private routes bypass it", async ({ request }) => {
+  await request.get("/topics");
+  const cached = await request.get("/topics");
+  expect(cached.status()).toBe(200);
+  expect(cached.headers()["x-life-quiz-cache"]).toBe("HIT");
+  const privateResponse = await request.get("/api/profile");
+  expect(privateResponse.headers()["x-life-quiz-cache"]).toBeUndefined();
+});
+
 test("operations dashboard requires a session and renders AI and collector health", async ({ page }) => {
   await page.goto("/admin");
 

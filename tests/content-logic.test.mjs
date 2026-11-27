@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { canCachePublicResponse, publicPageCacheKey } from "../src/lib/public-page-cache.ts";
+
+test("public cache excludes private routes, credentials, search, and unsafe responses", () => {
+  for (const path of ["/admin", "/account", "/api/profile", "/", "/archive?q=private"]) {
+    assert.equal(publicPageCacheKey(new Request(`https://example.com${path}`)), null);
+  }
+  assert.equal(publicPageCacheKey(new Request("https://example.com/topics", { headers: { cookie: "better-auth.session_token=secret" } })), null);
+  assert.equal(publicPageCacheKey(new Request("https://example.com/topics", { method: "POST" })), null);
+  assert.equal(publicPageCacheKey(new Request("https://example.com/topics", { headers: { authorization: "Bearer secret" } })), null);
+  assert.ok(publicPageCacheKey(new Request("https://example.com/topics?category=finance")));
+  const one = publicPageCacheKey(new Request("https://example.com/archive?page=2&category=finance"));
+  const two = publicPageCacheKey(new Request("https://example.com/archive?category=finance&page=2"));
+  assert.equal(one.url, two.url);
+  assert.equal(canCachePublicResponse(new Response("public")), true);
+  assert.equal(canCachePublicResponse(new Response("private", { headers: { "set-cookie": "session=secret" } })), false);
+  assert.equal(canCachePublicResponse(new Response("private", { headers: { "cache-control": "private, no-store" } })), false);
+  assert.equal(canCachePublicResponse(new Response("error", { status: 503 })), false);
+});
 import { assertDeepReadCoversCards, assertDistinctCards, sanitizeContentCards } from "../src/lib/card-quality.ts";
 import { createAdminSessionCookie, isAuthorizedAdminRequest, isAuthorizedAdminSession } from "../src/lib/admin.ts";
 import { selectBalancedDailyCandidates } from "../src/lib/daily-selection.ts";
@@ -776,7 +794,7 @@ test("Notion release headings, dates, sections, and bullets are parsed", () => {
 });
 
 test("checked-in release snapshot keeps the latest deployed version first", () => {
-  assert.equal(FALLBACK_RELEASE_FEED.releases[0]?.version, "v0.26");
-  assert.equal(FALLBACK_RELEASE_FEED.releases[0]?.date, "2026-08-24");
+  assert.equal(FALLBACK_RELEASE_FEED.releases[0]?.version, "v0.27");
+  assert.equal(FALLBACK_RELEASE_FEED.releases[0]?.date, "2026-11-27");
   assert.ok(FALLBACK_RELEASE_FEED.releases[0]?.changes.length >= 5);
 });

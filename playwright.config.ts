@@ -35,7 +35,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm run build && npx wrangler dev --port 8787",
+    command: "npm run build && npx wrangler dev --local --port 8787",
     url: "http://127.0.0.1:8787",
     env: {
       ...process.env,
